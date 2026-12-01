@@ -61,6 +61,9 @@ func (tx *TransactionStream) TransactionHash() string {
 }
 
 func EncodeCTID(ledgerIndex uint32, txIndex uint16, networkID NetworkID) (string, error) {
+	if ledgerIndex > 0x0FFFFFFF {
+		return "", ErrInvalidLedgerIndex
+	}
 	ctidValue := CTIDPrefix<<ctidPrefixShift | uint64(ledgerIndex)<<32 | uint64(txIndex)<<16 | uint64(networkID)
 
 	hex := fmt.Sprintf("%X", ctidValue)
