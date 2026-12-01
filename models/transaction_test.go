@@ -1,24 +1,26 @@
 package models
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestEncodeCTID(t *testing.T) {
 
 	table := []struct {
 		ledgerIndex uint32
 		txIndex     uint16
-		networkID   uint16
+		networkID   NetworkID
 		ctid        string
 	}{
 		{1, 2, 3, "C000000100020003"},
-		{0, 0, 0, "C000000000000000"},
+		{0, 0, NetworkXRPLMainnet, "C000000000000000"},
+		{1, 2, NetworkXahauMainnet, "C000000100025359"},
 		{0xFFFFFFF, 0xFFFF, 0xFFFF, "CFFFFFFFFFFFFFFF"},
 	}
 
 	for _, table := range table {
-		result, _ := EncodeCTID(table.ledgerIndex, table.txIndex, table.networkID)
+		result, err := EncodeCTID(table.ledgerIndex, table.txIndex, table.networkID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if result != table.ctid {
 			t.Errorf("EncodeCTID was incorrect, got: %s, want: %s.", result, table.ctid)
 		}
@@ -29,11 +31,12 @@ func TestDecodeCTID(t *testing.T) {
 	table := []struct {
 		ledgerIndex uint32
 		txIndex     uint16
-		networkID   uint16
+		networkID   NetworkID
 		ctid        string
 	}{
 		{1, 2, 3, "C000000100020003"},
-		{0, 0, 0, "C000000000000000"},
+		{0, 0, NetworkXRPLMainnet, "C000000000000000"},
+		{1, 2, NetworkXahauMainnet, "C000000100025359"},
 		{0xFFFFFFF, 0xFFFF, 0xFFFF, "CFFFFFFFFFFFFFFF"},
 	}
 

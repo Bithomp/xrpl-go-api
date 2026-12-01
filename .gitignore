@@ -34,3 +34,6 @@ __*
 # Temporary files
 /tmp/*
 /temp/*
+
+# Local WebSocket integration test credentials and endpoints
+/config/test.json

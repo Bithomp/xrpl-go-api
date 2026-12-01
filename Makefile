@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := test
 
-.PHONY:fmt vet test update
+.PHONY:fmt vet test race update
 fmt:
 		go fmt ./...
 
@@ -9,6 +9,9 @@ vet: fmt
 		
 test: vet
 		go test ./...
+
+race: vet
+		go test -race ./...
 
 update:
 	go get -u ./...

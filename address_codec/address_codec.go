@@ -7,14 +7,23 @@ import (
 )
 
 const (
-	// Account address (20 bytes)
-	ACCOUNT_ID = 0
+	AccountAddressLength   = 20
+	AccountPublicKeyLength = 33
+	FamilySeedLength       = 16
+	NodePublicKeyLength    = 33
+	PrivateKeyLength       = 32
+)
 
-	// Account public key (33 bytes)
-	ACCOUNT_PUBLIC_KEY = 0x23
-
-	// 28; Validation public key (33 bytes)
-	NODE_PUBLIC = 0x1C
+const (
+	AccountAddressPrefix   = 0x00
+	ACCOUNT_ID             = AccountAddressPrefix // for backward compatibility
+	NodePrivateKeyPrefix   = 0x20
+	FamilySeedPrefix       = 0x21
+	AccountSecretKeyPrefix = 0x22
+	AccountPublicKeyPrefix = 0x23
+	ACCOUNT_PUBLIC_KEY     = AccountPublicKeyPrefix // for backward compatibility
+	NodePublicKeyPrefix    = 0x1C
+	NODE_PUBLIC            = NodePublicKeyPrefix // for backward compatibility
 )
 
 var (
@@ -103,7 +112,7 @@ func NodePublicToXAddress(nodePublic string, tag *uint32, test bool) string {
 
 func EncodeAccountID(accountId []byte) string {
 	// add payload length, 1 byte
-	encoded := append([]byte{byte(ACCOUNT_ID)}, accountId...)
+	encoded := append([]byte{byte(AccountAddressPrefix)}, accountId...)
 
 	return crypto.Base58Encode(encoded, crypto.ALPHABET)
 }
@@ -117,7 +126,7 @@ func DecodeAccountID(rAddress string) ([]byte, error) {
 	// remove payload length, 1 byte
 	decoded = decoded[1:]
 
-	if len(decoded) != 20 {
+	if len(decoded) != AccountAddressLength {
 		return nil, ErrInvalidAccountID
 	}
 
@@ -131,14 +140,14 @@ func DecodeNodePublic(nodePublic string) ([]byte, error) {
 	}
 
 	// check payload
-	if decoded[0] != NODE_PUBLIC {
+	if decoded[0] != NodePublicKeyPrefix {
 		return nil, ErrInvalidNodePublicKey
 	}
 
 	// remove payload length, 1 byte
 	decoded = decoded[1:]
 
-	if len(decoded) != 33 {
+	if len(decoded) != NodePublicKeyLength {
 		return nil, ErrInvalidNodePublicKey
 	}
 
