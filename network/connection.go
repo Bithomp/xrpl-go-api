@@ -515,7 +515,7 @@ func (c *Connection) serve(ctx context.Context, ready func(time.Duration)) error
 		c.handleEvent(ctx, session, kind, data)
 	})
 	defer func() {
-		session.close()
+		session.close(ctx)
 		<-session.done
 		c.mu.Lock()
 		c.session = nil
@@ -547,7 +547,9 @@ func (c *Connection) serve(ctx context.Context, ready func(time.Duration)) error
 			attrs = append(attrs, event.details...)
 			logger.LogAttrs(ctx, slog.LevelDebug, "WebSocket subscription event received", attrs...)
 		case <-refresh.C:
-			c.fetchServerInfo(ctx, session)
+			if _, _, err := c.fetchServerInfo(ctx, session); err != nil && !session.active() {
+				return session.disconnectError()
+			}
 		}
 	}
 }
@@ -567,7 +569,7 @@ func (c *Connection) fetchServerInfo(ctx context.Context, session *socketSession
 		return info, 0, err
 	}
 	if err := c.checkNetworkID(info.NetworkID); err != nil {
-		if session.close() && c.options.Logger != nil {
+		if session.close(ctx) && c.options.Logger != nil {
 			c.options.Logger.WarnContext(ctx, err.Error())
 		}
 		return info, 0, err

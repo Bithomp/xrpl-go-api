@@ -27,7 +27,7 @@ func TestReportBalancesInParallel(t *testing.T) {
 		pending = append(pending, request)
 		if len(pending) == len(accounts) {
 			for _, reply := range slices.Backward(pending) {
-				testledger.Reply(conn, reply, map[string]any{"account_data": map[string]any{
+				testledger.Reply(t, conn, reply, map[string]any{"account_data": map[string]any{
 					"Account": reply.Account,
 					"Balance": balances[reply.Account],
 				}})
@@ -49,7 +49,9 @@ func TestReportBalancesInParallel(t *testing.T) {
 	}
 
 	var output strings.Builder
-	reportBalances(ctx, client, &output)
+	if err := reportBalances(ctx, client, &output); err != nil {
+		t.Fatal(err)
+	}
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	if len(lines) != len(accounts)+1 || !strings.HasPrefix(lines[0], "Checked 10 accounts in ") {
 		t.Fatalf("unexpected report\n%s", output.String())

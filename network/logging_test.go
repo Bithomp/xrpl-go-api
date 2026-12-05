@@ -24,20 +24,20 @@ func TestConnectionLogLevels(t *testing.T) {
 			fixture := testledger.New(t, 0, func(request testledger.Request, conn *websocket.Conn) bool {
 				switch request.Command {
 				case "emit":
-					conn.WriteJSON(map[string]any{
+					testledger.WriteJSON(t, conn, map[string]any{
 						"type": "ledgerClosed", "ledger_index": closedLedgerIndex, "fixture": "fixture-event-value",
 					})
-					conn.WriteJSON(map[string]any{
+					testledger.WriteJSON(t, conn, map[string]any{
 						"type": "transaction", "validated": true, "ledger_index": closedLedgerIndex,
 						"transaction": map[string]any{"hash": apiV1Hash},
 					})
-					conn.WriteJSON(map[string]any{
+					testledger.WriteJSON(t, conn, map[string]any{
 						"type": "transaction", "validated": true, "ledger_index": closedLedgerIndex,
 						"hash": apiV2Hash, "tx_json": map[string]any{"TransactionType": "Payment"},
 					})
-					testledger.Reply(conn, request, nil)
+					testledger.Reply(t, conn, request, nil)
 				case "rate_limit":
-					conn.WriteJSON(map[string]any{
+					testledger.WriteJSON(t, conn, map[string]any{
 						"id": request.ID, "type": "response", "status": "error",
 						"error": "slowDown", "error_message": "fixture-rpc-message",
 					})
@@ -192,7 +192,10 @@ func TestConnectionLogsReconnectCause(t *testing.T) {
 		if request.Command != "close" {
 			return false
 		}
-		conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, closeText), time.Now().Add(time.Second))
+		if err := conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, closeText), time.Now().Add(time.Second)); err != nil {
+			t.Errorf("write fixture WebSocket close frame: %v", err)
+			testledger.Close(t, conn)
+		}
 		return true
 	})
 	var output bytes.Buffer

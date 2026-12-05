@@ -8,3 +8,5 @@ require (
 	golang.org/x/crypto v0.58.0
 	golang.org/x/time v0.16.0
 )
+
+retract v0.0.10 // Has unnecessary terminal log

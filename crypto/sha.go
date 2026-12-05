@@ -4,8 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 
-	//lint:ignore SA1019 we need ripemd160
-	"golang.org/x/crypto/ripemd160"
+	"golang.org/x/crypto/ripemd160" //nolint:staticcheck // XRPL and Xahau account ID derivation requires RIPEMD-160.
 )
 
 // Based on https://github.com/rubblelabs/ripple/blob/master/crypto/util.go

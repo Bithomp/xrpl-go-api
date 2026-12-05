@@ -49,25 +49,25 @@ func TestConnectionSubscriptions(t *testing.T) {
 	const account = "rwatched"
 	fixture := testledger.New(t, 0, func(request testledger.Request, conn *websocket.Conn) bool {
 		if request.Command == "subscribe" && len(request.Streams) == 1 && request.Streams[0] == StreamLedger {
-			conn.WriteJSON(map[string]any{"type": "ledgerClosed", "ledger_index": 10, "txn_count": 2})
-			testledger.Reply(conn, request, map[string]any{"ledger_index": 10, "network_id": 0})
+			testledger.WriteJSON(t, conn, map[string]any{"type": "ledgerClosed", "ledger_index": 10, "txn_count": 2})
+			testledger.Reply(t, conn, request, map[string]any{"ledger_index": 10, "network_id": 0})
 			return true
 		}
 		if request.Command != "emit" {
 			return false
 		}
-		conn.WriteJSON(map[string]any{
+		testledger.WriteJSON(t, conn, map[string]any{
 			"type": "ledgerClosed", "ledger_index": 15, "ledger_hash": "fixture-hash", "ledger_time": 123,
 			"fee_base": 10, "fee_ref": 10, "reserve_base": uint64(5_000_000_000), "reserve_inc": 200_000,
 			"txn_count": 7, "validated_ledgers": "1-5,10-15", "network_id": 0,
 		})
 		for range 10 {
-			conn.WriteJSON(map[string]any{
+			testledger.WriteJSON(t, conn, map[string]any{
 				"type": "transaction", "validated": true, "transaction": map[string]any{"Account": "runrelated"},
 				"meta": map[string]any{"AffectedNodes": []any{map[string]any{"FinalFields": map[string]any{"Owner": account}}}},
 			})
 		}
-		testledger.Reply(conn, request, nil)
+		testledger.Reply(t, conn, request, nil)
 		return true
 	})
 	c := startConnection(t, fixture, ConnectionOptions{SubscriptionBuffer: 1})
@@ -167,18 +167,18 @@ func TestConnectionRequestsAndTimeout(t *testing.T) {
 		case "echo":
 			waiting = append(waiting, request)
 			if len(waiting) == 2 {
-				testledger.Reply(conn, waiting[1], waiting[1].Number)
-				testledger.Reply(conn, waiting[0], waiting[0].Number)
+				testledger.Reply(t, conn, waiting[1], waiting[1].Number)
+				testledger.Reply(t, conn, waiting[0], waiting[0].Number)
 			}
 		case "late":
 			late = request
 		case "flush":
-			testledger.Reply(conn, late, "late result")
-			testledger.Reply(conn, request, "correct result")
+			testledger.Reply(t, conn, late, "late result")
+			testledger.Reply(t, conn, request, "correct result")
 		case "no_result":
-			conn.WriteJSON(map[string]any{"id": request.ID, "type": "response", "status": "success"})
+			testledger.WriteJSON(t, conn, map[string]any{"id": request.ID, "type": "response", "status": "success"})
 		case "null_result":
-			testledger.Reply(conn, request, nil)
+			testledger.Reply(t, conn, request, nil)
 		default:
 			return false
 		}
@@ -243,7 +243,7 @@ func TestConnectionRequestAPIVersion(t *testing.T) {
 		if request.Command != "echo_api_version" {
 			return false
 		}
-		testledger.Reply(conn, request, request.APIVersion)
+		testledger.Reply(t, conn, request, request.APIVersion)
 		return true
 	})
 	for _, tt := range []struct {
@@ -289,10 +289,10 @@ func TestConnectionRateLimitAndReconnect(t *testing.T) {
 	fixture := testledger.New(t, 21337, func(request testledger.Request, conn *websocket.Conn) bool {
 		switch request.Command {
 		case "tooMany":
-			conn.WriteJSON(map[string]any{"type": "response", "id": request.ID, "status": "error", "error": "slowDown"})
+			testledger.WriteJSON(t, conn, map[string]any{"type": "response", "id": request.ID, "status": "error", "error": "slowDown"})
 		case "emit":
-			conn.WriteJSON(map[string]any{"type": "transaction", "validated": true})
-			testledger.Reply(conn, request, nil)
+			testledger.WriteJSON(t, conn, map[string]any{"type": "transaction", "validated": true})
+			testledger.Reply(t, conn, request, nil)
 		default:
 			return false
 		}

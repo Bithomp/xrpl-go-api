@@ -4,6 +4,8 @@ package testledger
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,7 +46,7 @@ func New(t *testing.T, network models.NetworkID, handle func(Request, *websocket
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer Close(t, conn)
 		fixture.Dials.Add(1)
 		for {
 			var request Request
@@ -57,13 +59,13 @@ func New(t *testing.T, network models.NetworkID, handle func(Request, *websocket
 			}
 			switch request.Command {
 			case "server_info":
-				Reply(conn, request, map[string]any{"info": map[string]any{
+				Reply(t, conn, request, map[string]any{"info": map[string]any{
 					"network_id": network, "build_version": "fixture", "complete_ledgers": "1-10",
 				}})
 			case "subscribe":
-				Reply(conn, request, map[string]any{"ledger_index": 10, "network_id": network})
+				Reply(t, conn, request, map[string]any{"ledger_index": 10, "network_id": network})
 			default:
-				Reply(conn, request, map[string]any{})
+				Reply(t, conn, request, map[string]any{})
 			}
 		}
 	}))
@@ -72,8 +74,24 @@ func New(t *testing.T, network models.NetworkID, handle func(Request, *websocket
 	return fixture
 }
 
-func Reply(conn *websocket.Conn, request Request, result any) {
-	conn.WriteJSON(map[string]any{"type": "response", "id": request.ID, "status": "success", "result": result})
+func Close(t testing.TB, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		t.Errorf("close fixture WebSocket: %v", err)
+	}
+}
+
+func WriteJSON(t testing.TB, conn *websocket.Conn, value any) {
+	t.Helper()
+	if err := conn.WriteJSON(value); err != nil {
+		t.Errorf("write fixture WebSocket message: %v", err)
+		Close(t, conn)
+	}
+}
+
+func Reply(t testing.TB, conn *websocket.Conn, request Request, result any) {
+	t.Helper()
+	WriteJSON(t, conn, map[string]any{"type": "response", "id": request.ID, "status": "success", "result": result})
 }
 
 func NextRequest(t *testing.T, fixture *Server, command string) Request {

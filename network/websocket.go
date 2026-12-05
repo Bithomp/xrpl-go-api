@@ -62,11 +62,13 @@ func newSocketSession(ws *websocket.Conn, logger *slog.Logger) *socketSession {
 
 func (s *socketSession) active() bool { return !s.closed.Load() && !s.rateLimited.Load() }
 
-func (s *socketSession) close() bool {
+func (s *socketSession) close(ctx context.Context) bool {
 	if !s.closed.CompareAndSwap(false, true) {
 		return false
 	}
-	s.conn.Close()
+	if err := s.conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		logWebSocketError(ctx, s.logger, "WebSocket close failed", err)
+	}
 	return true
 }
 
@@ -105,11 +107,24 @@ func websocketErrorMessage(err error) string {
 	}
 }
 
+func (s *socketSession) refreshReadDeadline(ctx context.Context) bool {
+	err := s.conn.SetReadDeadline(time.Now().Add(ledgerCloseTimeout))
+	if err == nil {
+		return true
+	}
+	if s.close(ctx) && ctx.Err() == nil {
+		logWebSocketError(ctx, s.logger, "WebSocket could not set read deadline", err)
+	}
+	return false
+}
+
 func (s *socketSession) read(ctx context.Context, onEvent func(string, json.RawMessage)) {
 	defer close(s.done)
 
 	s.conn.SetReadLimit(16 << 20)
-	s.conn.SetReadDeadline(time.Now().Add(ledgerCloseTimeout))
+	if !s.refreshReadDeadline(ctx) {
+		return
+	}
 	for {
 		_, data, err := s.conn.ReadMessage()
 		if err != nil {
@@ -119,7 +134,7 @@ func (s *socketSession) read(ctx context.Context, onEvent func(string, json.RawM
 				strings.Contains(strings.ToLower(closeError.Text), "rate limit")) {
 				s.rateLimited.Store(true)
 			}
-			if s.close() && ctx.Err() == nil && s.logger != nil {
+			if s.close(ctx) && ctx.Err() == nil && s.logger != nil {
 				var timeout net.Error
 				switch {
 				case s.rateLimited.Load():
@@ -151,7 +166,7 @@ func (s *socketSession) read(ctx context.Context, onEvent func(string, json.RawM
 			}
 		}
 		if limited {
-			s.close()
+			s.close(ctx)
 			if ctx.Err() == nil && s.logger != nil {
 				s.logger.WarnContext(ctx, "WebSocket rate limited")
 			}
@@ -160,8 +175,8 @@ func (s *socketSession) read(ctx context.Context, onEvent func(string, json.RawM
 		if message.ID != 0 {
 			continue
 		}
-		if message.Type == EventLedgerClosed {
-			s.conn.SetReadDeadline(time.Now().Add(ledgerCloseTimeout))
+		if message.Type == EventLedgerClosed && !s.refreshReadDeadline(ctx) {
+			return
 		}
 		if message.Type != "" && message.Type != "response" {
 			onEvent(message.Type, data)
@@ -200,18 +215,24 @@ func (s *socketSession) request(ctx context.Context, id uint64, payload []byte) 
 	}()
 
 	deadline, _ := ctx.Deadline()
-	s.conn.SetWriteDeadline(deadline)
-	err := s.conn.WriteMessage(websocket.TextMessage, payload)
-	<-s.writeGate
+	err := s.conn.SetWriteDeadline(deadline)
+	if err == nil {
+		err = s.conn.WriteMessage(websocket.TextMessage, payload)
+	} else {
+		err = fmt.Errorf("set write deadline: %w", err)
+	}
 	if err != nil {
-		if s.close() && s.logger != nil {
-			s.logger.WarnContext(ctx, websocketErrorMessage(err))
+		closed := s.close(ctx)
+		<-s.writeGate
+		if closed {
+			logWebSocketError(ctx, s.logger, "WebSocket write failed", err)
 		}
-		if ctx.Err() != nil {
-			return empty, ctx.Err()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return empty, ctxErr
 		}
 		return empty, s.disconnectError()
 	}
+	<-s.writeGate
 
 	select {
 	case response := <-reply:

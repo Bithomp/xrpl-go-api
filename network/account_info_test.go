@@ -24,7 +24,7 @@ func TestGetAccountInfo(t *testing.T) {
 			if request.Account == "rmissingStringCode" {
 				code = "account_not_found"
 			}
-			conn.WriteJSON(map[string]any{
+			testledger.WriteJSON(t, conn, map[string]any{
 				"id": request.ID, "type": "response", "status": "error",
 				"error": "actNotFound", "error_code": code, "error_message": "Account not found",
 				"api_version": request.APIVersion,
@@ -32,11 +32,11 @@ func TestGetAccountInfo(t *testing.T) {
 			return true
 		}
 		if request.Account == "rnoData" {
-			testledger.Reply(conn, request, map[string]any{"ledger_index": 10})
+			testledger.Reply(t, conn, request, map[string]any{"ledger_index": 10})
 			return true
 		}
 		if request.Account == "rblackholed" && request.SignerLists {
-			testledger.Reply(conn, request, map[string]any{
+			testledger.Reply(t, conn, request, map[string]any{
 				"account_data": map[string]any{
 					"Account": request.Account, "Flags": 0x00100000, "RegularKey": "rrrrrrrrrrrrrrrrrrrrBZbvji",
 				},
@@ -67,7 +67,7 @@ func TestGetAccountInfo(t *testing.T) {
 				result["signer_lists"] = []map[string]any{signerList}
 			}
 		}
-		conn.WriteJSON(map[string]any{
+		testledger.WriteJSON(t, conn, map[string]any{
 			"id": request.ID, "type": "response", "status": "success", "result": result,
 			"api_version": request.APIVersion, "forwarded": false, "warning": "fixture warning",
 		})
@@ -208,14 +208,14 @@ func TestGetAccountInfo(t *testing.T) {
 func TestAccountInfoFailover(t *testing.T) {
 	failed := testledger.New(t, 0, func(request testledger.Request, conn *websocket.Conn) bool {
 		if request.Command == "account_info" {
-			conn.Close()
+			testledger.Close(t, conn)
 			return true
 		}
 		return false
 	})
 	available := testledger.New(t, 0, func(request testledger.Request, conn *websocket.Conn) bool {
 		if request.Command == "account_info" {
-			testledger.Reply(conn, request, map[string]any{"account_data": map[string]any{"Account": request.Account}})
+			testledger.Reply(t, conn, request, map[string]any{"account_data": map[string]any{"Account": request.Account}})
 			return true
 		}
 		return false

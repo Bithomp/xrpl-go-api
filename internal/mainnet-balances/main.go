@@ -74,7 +74,9 @@ func run(ctx context.Context) error {
 	ticker := time.NewTicker(batchInterval)
 	defer ticker.Stop()
 	for {
-		reportBalances(ctx, client, os.Stdout)
+		if err := reportBalances(ctx, client, os.Stdout); err != nil {
+			return fmt.Errorf("write balance report: %w", err)
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -83,7 +85,7 @@ func run(ctx context.Context) error {
 	}
 }
 
-func reportBalances(ctx context.Context, client *network.Client, output io.Writer) {
+func reportBalances(ctx context.Context, client *network.Client, output io.Writer) error {
 	start := time.Now()
 	batchCtx, cancel := context.WithTimeout(ctx, batchTimeout)
 	defer cancel()
@@ -102,15 +104,22 @@ func reportBalances(ctx context.Context, client *network.Client, output io.Write
 	}
 	requests.Wait()
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 
-	fmt.Fprintf(output, "Checked %d accounts in %s\n", len(accounts), time.Since(start).Round(time.Millisecond))
+	if _, err := fmt.Fprintf(output, "Checked %d accounts in %s\n", len(accounts), time.Since(start).Round(time.Millisecond)); err != nil {
+		return err
+	}
 	for index, result := range results {
 		if result.err != nil {
-			fmt.Fprintf(output, "%s error: %v\n", accounts[index], result.err)
+			if _, err := fmt.Fprintf(output, "%s error: %v\n", accounts[index], result.err); err != nil {
+				return err
+			}
 			continue
 		}
-		fmt.Fprintf(output, "%s %s XRP\n", accounts[index], models.DropsToXRP(result.drops))
+		if _, err := fmt.Fprintf(output, "%s %s XRP\n", accounts[index], models.DropsToXRP(result.drops)); err != nil {
+			return err
+		}
 	}
+	return nil
 }

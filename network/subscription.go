@@ -221,7 +221,7 @@ func (c *Connection) changeSubscriptions(ctx context.Context, session *socketSes
 	if err != nil && !errors.As(err, &responseErr) && !errors.Is(err, errRequestThrottled) {
 		// The command may have reached the server. Restore the known local
 		// subscriptions on a fresh socket.
-		if session.close() {
+		if session.close(ctx) {
 			logWebSocketError(ctx, c.options.Logger, "WebSocket "+command+" request failed", err)
 		}
 	}
@@ -316,7 +316,7 @@ func (c *Connection) handleEvent(ctx context.Context, session *socketSession, ki
 		}
 		if err := c.checkNetworkID(state.NetworkID); err != nil {
 			c.mu.Unlock()
-			if session.close() && c.options.Logger != nil {
+			if session.close(ctx) && c.options.Logger != nil {
 				c.options.Logger.WarnContext(ctx, err.Error())
 			}
 			return

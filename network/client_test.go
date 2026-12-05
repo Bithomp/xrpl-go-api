@@ -86,7 +86,7 @@ func TestClientDetectsClioType(t *testing.T) {
 		if reportsClio.Load() {
 			info["clio_version"] = "2.8.0"
 		}
-		testledger.Reply(conn, request, map[string]any{"info": info})
+		testledger.Reply(t, conn, request, map[string]any{"info": info})
 		return true
 	})
 	rippled := testledger.New(t, 0, nil)
@@ -150,14 +150,14 @@ func TestClientGetServerInfo(t *testing.T) {
 		if request.Command != "server_info" || serverInfoRequests.Add(1) == 1 {
 			return false
 		}
-		conn.Close()
+		testledger.Close(t, conn)
 		return true
 	})
 	available := testledger.New(t, 21337, func(request testledger.Request, conn *websocket.Conn) bool {
 		if request.Command != "server_info" {
 			return false
 		}
-		testledger.Reply(conn, request, map[string]any{"info": map[string]any{
+		testledger.Reply(t, conn, request, map[string]any{"info": map[string]any{
 			"build_version": "fixture", "server_state": "full", "network_id": 21337, "load_factor": 2,
 			"validated_ledger": map[string]any{"seq": 10, "base_fee_xrp": 0.00001},
 			"state_accounting": map[string]any{"full": map[string]string{"duration_us": "100", "transitions": "1"}},
