@@ -63,7 +63,7 @@ type ConnectionOptions struct {
 	Burst              int           // Default 1 when RequestsPerSecond is set.
 	SubscriptionBuffer int           // Default 32 events per subscriber.
 	APIVersion         int           // Default 1, compatible with rippled and xahaud.
-	Logger             *slog.Logger  // Optional logger for connection and request events.
+	Logger             *slog.Logger  // Optional logger for connection, request, and subscription events.
 }
 
 // ResponseError makes a ledger error response available as a Go error.
@@ -119,9 +119,10 @@ type connectionRun struct {
 }
 
 type subscriptionLog struct {
-	kind    string
-	size    int
-	details []slog.Attr
+	kind               string
+	size               int
+	details            []slog.Attr
+	droppedSubscribers int
 }
 
 func NewConnection(endpoint Endpoint, options ConnectionOptions) (*Connection, error) {
@@ -546,6 +547,10 @@ func (c *Connection) serve(ctx context.Context, ready func(time.Duration)) error
 			attrs := []slog.Attr{slog.String("event", event.kind), slog.Int("bytes", event.size)}
 			attrs = append(attrs, event.details...)
 			logger.LogAttrs(ctx, slog.LevelDebug, "WebSocket subscription event received", attrs...)
+			if event.droppedSubscribers > 0 {
+				attrs = append(attrs, slog.Int("dropped_subscribers", event.droppedSubscribers))
+				logger.LogAttrs(ctx, slog.LevelWarn, "WebSocket subscription event dropped", attrs...)
+			}
 		case <-refresh.C:
 			if _, _, err := c.fetchServerInfo(ctx, session); err != nil && !session.active() {
 				return session.disconnectError()

@@ -185,6 +185,70 @@ func TestConnectionLogLevels(t *testing.T) {
 	}
 }
 
+func TestConnectionLogsDroppedSubscriptionEvents(t *testing.T) {
+	fixture := testledger.New(t, 0, func(request testledger.Request, conn *websocket.Conn) bool {
+		if request.Command != "emit" {
+			return false
+		}
+		for _, index := range []int{11, 12} {
+			testledger.WriteJSON(t, conn, map[string]any{"type": EventLedgerClosed, "ledger_index": index})
+		}
+		testledger.Reply(t, conn, request, nil)
+		return true
+	})
+
+	const dropMessage = "WebSocket subscription event dropped"
+	var output bytes.Buffer
+	warningStarted := make(chan struct{}, 1)
+	releaseWarning := make(chan struct{})
+	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{
+		Level: slog.LevelWarn,
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == slog.MessageKey && attr.Value.String() == dropMessage {
+				select {
+				case warningStarted <- struct{}{}:
+				default:
+				}
+				<-releaseWarning
+			}
+			return attr
+		},
+	}))
+	connection := startConnection(t, fixture, ConnectionOptions{Logger: logger, SubscriptionBuffer: 1})
+	ctx := testledger.Context(t)
+	for range 2 {
+		if _, err := connection.Subscribe(ctx, SubscriptionFilter{Streams: []string{StreamLedger}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := connection.Request(ctx, methods.BaseRequest{Command: "emit"}, nil)
+	close(releaseWarning)
+	if err != nil {
+		t.Fatalf("request could not complete while logging the drop: %v", err)
+	}
+	select {
+	case <-warningStarted:
+	case <-ctx.Done():
+		t.Fatal("subscription drop warning was not logged")
+	}
+	connection.Disconnect()
+
+	var record struct {
+		Level              string `json:"level"`
+		Message            string `json:"msg"`
+		Event              string `json:"event"`
+		LedgerIndex        uint32 `json:"ledger_index"`
+		DroppedSubscribers int    `json:"dropped_subscribers"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+		t.Fatalf("expected one warning, got %q: %v", output.String(), err)
+	}
+	if record.Level != "WARN" || record.Message != dropMessage || record.Event != EventLedgerClosed ||
+		record.LedgerIndex != 12 || record.DroppedSubscribers != 2 {
+		t.Fatalf("unexpected subscription drop warning: %+v", record)
+	}
+}
+
 func TestConnectionLogsReconnectCause(t *testing.T) {
 	const closeText = "fixture-close-text"
 	const closeError = "websocket: close 1001 (going away)"

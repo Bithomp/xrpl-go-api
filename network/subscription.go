@@ -274,12 +274,15 @@ func (c *Connection) restoreSubscriptions(ctx context.Context, session *socketSe
 
 func (c *Connection) handleEvent(ctx context.Context, session *socketSession, kind string, data json.RawMessage) {
 	var logDetails []slog.Attr
+	var droppedSubscribers int
 	logs := session.subscriptionLogs
 	if logs != nil {
 		defer func() {
 			// Keep log handlers off the WebSocket reader.
 			select {
-			case logs <- subscriptionLog{kind: kind, size: len(data), details: logDetails}:
+			case logs <- subscriptionLog{
+				kind: kind, size: len(data), details: logDetails, droppedSubscribers: droppedSubscribers,
+			}:
 			default:
 			}
 		}()
@@ -371,12 +374,14 @@ func (c *Connection) handleEvent(ctx context.Context, session *socketSession, ki
 
 	for subscription := range matches {
 		if len(subscription.events) == cap(subscription.events) {
+			droppedSubscribers++
 			continue
 		}
 		event := Event{Type: kind, Data: slices.Clone(data)}
 		select {
 		case subscription.events <- event:
 		default:
+			droppedSubscribers++
 		}
 	}
 	c.mu.Unlock()

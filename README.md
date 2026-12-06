@@ -48,7 +48,7 @@ Use `client.FindConnection(network.ConnectionFilter{})` to get a connected endpo
 
 ### Logging
 
-Pass a Go `*slog.Logger` in `network.ConnectionOptions.Logger` for optional logging. Each connection adds a `url` attribute containing the endpoint scheme and host. Configure the handler with `slog.LevelDebug` for request timing and subscription event metadata, including `tx_hash` on transaction events. Use `slog.LevelInfo` for connection events or `slog.LevelWarn` for reconnect and throttling warnings. Subscription logs may be dropped when the log buffer fills.
+Pass a Go `*slog.Logger` in `network.ConnectionOptions.Logger` for optional logging. Each connection adds a `url` attribute containing the endpoint scheme and host. Configure the handler with `slog.LevelDebug` for request timing and subscription event metadata, including `tx_hash` on transaction events. Use `slog.LevelInfo` for connection events. Reconnects, throttling, and subscription buffer overflows are logged at `slog.LevelWarn`. Each overflow warning includes the event type and `dropped_subscribers`, the number of subscribers that missed that event. Subscription logs may be dropped when the log buffer fills.
 
 ```go
 logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
