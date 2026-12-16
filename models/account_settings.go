@@ -103,8 +103,7 @@ func (data *AccountData) GetSettings(options AccountSettingsOptions) AccountSett
 	}
 
 	if data.SignerLists != nil {
-		blackholed := len(data.SignerLists) == 0 && settings.DisableMaster && isBlackholeAddress(data.RegularKey)
-		settings.Blackholed = &blackholed
+		settings.Blackholed = new(isBlackholed(data))
 	}
 	if domain, err := hex.DecodeString(data.Domain); err == nil {
 		settings.Domain = string(domain)

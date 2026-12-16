@@ -42,6 +42,18 @@ func (list *SignerList) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// canReachQuorum counts the weights of signers outside the known blackhole addresses.
+func (list SignerList) canReachQuorum() bool {
+	var availableWeight uint64
+	for _, entry := range list.SignerEntries {
+		signer := entry.SignerEntry
+		if !isBlackholeAddress(signer.Account) {
+			availableWeight += uint64(signer.SignerWeight)
+		}
+	}
+	return availableWeight >= uint64(list.SignerQuorum)
+}
+
 // SignerListFlagOneOwnerCount makes the list count as one item toward the owner reserve.
 const SignerListFlagOneOwnerCount uint32 = 0x00010000
 

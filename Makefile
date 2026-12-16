@@ -11,7 +11,7 @@ lint: vet
 		golangci-lint run --fix
 
 test: vet
-		go test ./...
+		go test ./... -cover
 
 race: vet
 		go test -race ./...

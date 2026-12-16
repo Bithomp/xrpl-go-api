@@ -32,6 +32,8 @@ fmt.Println(info.AccountData.Balance) // Balance in drops.
 
 Use `data.GetSettings(models.AccountSettingsOptions{})` to decode XRPL Mainnet account settings. Set `Network` to `models.NetworkXahauMainnet`, `models.NetworkXahauTestnet`, or `models.NetworkXahauJSHooks` for the corresponding Xahau network. Settings include every flag for the selected network, including disabled flags. Request `SignerLists: true` when you need the `blackholed` setting, which depends on the server returning signer-list data.
 
+`blackholed` is true when the master key is disabled, the regular key is a known blackhole address, and every signer list falls below its quorum after excluding known blackhole signers. An explicitly empty signer-list array also satisfies the signer-list condition.
+
 With `SignerLists: true`, `data.SignerLists` contains typed `models.SignerList` entries. Use `models.ParseSignerListFlags(list.Flags)` to decode `OneOwnerCount`.
 
 Use `models.LedgerIndexNumber(12345)` for a ledger sequence, or choose `models.LedgerValidated`, `models.LedgerClosed`, or `models.LedgerCurrent` for a string selector.

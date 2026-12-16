@@ -35,15 +35,6 @@ func TestGetAccountInfo(t *testing.T) {
 			testledger.Reply(t, conn, request, map[string]any{"ledger_index": 10})
 			return true
 		}
-		if request.Account == "rblackholed" && request.SignerLists {
-			testledger.Reply(t, conn, request, map[string]any{
-				"account_data": map[string]any{
-					"Account": request.Account, "Flags": 0x00100000, "RegularKey": "rrrrrrrrrrrrrrrrrrrrBZbvji",
-				},
-				"signer_lists": []any{},
-			})
-			return true
-		}
 		accountData := map[string]any{
 			"Account": request.Account, "Balance": "123456789012345678", "Sequence": 3, "HookStateCount": 7,
 		}
@@ -134,16 +125,6 @@ func TestGetAccountInfo(t *testing.T) {
 			t.Fatalf("signer list lost extension fields: %s", list.Raw)
 		}
 	}
-	blackholed, err := client.GetAccountInfoData(ctx, "rblackholed", methods.AccountInfoOptions{SignerLists: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	testledger.NextRequest(t, fixture, "account_info")
-	settings := blackholed.GetSettings(models.AccountSettingsOptions{Network: models.NetworkXahau})
-	if settings.Blackholed == nil || !*settings.Blackholed {
-		t.Fatal("expected blackhole detection with empty top-level signer lists")
-	}
-
 	hashRequest := methods.AccountInfoRequest{Account: "raccount", LedgerIndex: models.LedgerIndexNumber(10), LedgerHash: "ledger-hash"}
 	var response struct{ methods.AccountInfoResponse }
 	if err := client.Connections()[0].Request(ctx, hashRequest.BaseRequest(), &response); err != nil {
@@ -202,6 +183,87 @@ func TestGetAccountInfo(t *testing.T) {
 	}
 	if _, err := client.GetAccountInfo(ctx, "rnoData"); !errors.Is(err, methods.ErrMissingAccountData) {
 		t.Fatalf("expected missing account data error, got %v", err)
+	}
+}
+
+func TestGetAccountInfoBlackholed(t *testing.T) {
+	const account = "rBiGVAULtVEc2yMnop587w5pgiZ7EWAyUj"
+	const signerEntries = `[
+		{"SignerEntry":{"Account":"rrrrrrrrrrrrrrrrrrrrrhoLvTp","SignerWeight":2}},
+		{"SignerEntry":{"Account":"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW","SignerWeight":1}}
+	]`
+	const unreachable = `[{"LedgerEntryType":"SignerList","SignerQuorum":3,"SignerEntries":` + signerEntries + `}]`
+	const reachable = `[{"LedgerEntryType":"SignerList","SignerQuorum":1,"SignerEntries":` + signerEntries + `}]`
+	for _, tc := range []struct {
+		name          string
+		requestLists  bool
+		responseLists string
+		nested        bool
+		wantListCount int
+		want          *bool
+	}{
+		{name: "signer lists not requested"},
+		{name: "requested signer lists omitted", requestLists: true},
+		{name: "requested signer lists null", requestLists: true, responseLists: "null"},
+		{name: "empty top-level signer lists", requestLists: true, responseLists: "[]", want: new(true)},
+		{name: "empty nested signer lists", requestLists: true, responseLists: "[]", nested: true, want: new(true)},
+		{name: "unreachable top-level quorum", requestLists: true, responseLists: unreachable, wantListCount: 1, want: new(true)},
+		{name: "reachable nested quorum", requestLists: true, responseLists: reachable, nested: true, wantListCount: 1, want: new(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := testledger.New(t, 21337, func(request testledger.Request, conn *websocket.Conn) bool {
+				if request.Command != "account_info" {
+					return false
+				}
+				accountData := map[string]any{
+					"Account": account, "Flags": 0x00100000, "RegularKey": "rrrrrrrrrrrrrrrrrrrrBZbvji",
+				}
+				result := map[string]any{"account_data": accountData}
+				if tc.responseLists != "" {
+					fields := result
+					if tc.nested {
+						fields = accountData
+					}
+					fields["signer_lists"] = json.RawMessage(tc.responseLists)
+				}
+				testledger.Reply(t, conn, request, result)
+				return true
+			})
+			client, err := network.NewClient([]network.Endpoint{{URL: fixture.URL}}, network.ClientOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.Disconnect)
+			ctx := testledger.Context(t)
+			if err := client.Connect(ctx); err != nil {
+				t.Fatal(err)
+			}
+			testledger.NextRequest(t, fixture, "server_info")
+			testledger.NextRequest(t, fixture, "subscribe")
+			data, err := client.GetAccountInfoData(ctx, account, methods.AccountInfoOptions{SignerLists: tc.requestLists})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if request := testledger.NextRequest(t, fixture, "account_info"); request.SignerLists != tc.requestLists {
+				t.Fatalf("request signer_lists = %t, want %t", request.SignerLists, tc.requestLists)
+			}
+			got := data.GetSettings(models.AccountSettingsOptions{Network: models.NetworkXahau}).Blackholed
+			if tc.want == nil {
+				if data.SignerLists != nil || got != nil {
+					t.Fatal("expected nil signer lists and an unset Blackholed setting")
+				}
+				return
+			}
+			if data.SignerLists == nil || len(data.SignerLists) != tc.wantListCount {
+				t.Fatalf("signer lists = %#v, want a slice with %d entries", data.SignerLists, tc.wantListCount)
+			}
+			if got == nil {
+				t.Fatalf("Blackholed is unset, want %t", *tc.want)
+			}
+			if *got != *tc.want {
+				t.Fatalf("Blackholed = %t, want %t", *got, *tc.want)
+			}
+		})
 	}
 }
 

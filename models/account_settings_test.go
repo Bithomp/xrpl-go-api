@@ -86,17 +86,35 @@ func TestAccountGetSettings(t *testing.T) {
 }
 
 func TestAccountSettingsBlackholed(t *testing.T) {
+	const blackholeKey = "rrrrrrrrrrrrrrrrrrrrBZbvji"
+	const regularKey = "r9PfV3sQpKLWxccdg3HL2FXKxGW2orAcLE"
+	entries := []SignerEntry{
+		{SignerEntry: SignerEntryData{Account: AccountZero, SignerWeight: 3}},
+		{SignerEntry: SignerEntryData{Account: "rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW", SignerWeight: 2}},
+		{SignerEntry: SignerEntryData{Account: "raKEEVSGnKSD9Zyvxu4z6Pqpm4ABH8FS6n", SignerWeight: 1}},
+	}
+	unreachable := SignerList{SignerQuorum: 4, SignerEntries: entries}
+	reachable := SignerList{SignerQuorum: 3, SignerEntries: entries}
+
 	for _, tc := range []struct {
-		name    string
-		signers []SignerList
-		want    *bool
+		name       string
+		flags      uint32
+		regularKey string
+		signers    []SignerList
+		want       *bool
 	}{
-		{name: "unknown signer lists"},
-		{name: "empty signer lists", signers: []SignerList{}, want: new(true)},
-		{name: "active signer list", signers: []SignerList{{SignerQuorum: 1}}, want: new(false)},
+		{"unknown signer lists", accountRootFlagDisableMaster, blackholeKey, nil, nil},
+		{"empty signer lists", accountRootFlagDisableMaster, blackholeKey, []SignerList{}, new(true)},
+		{"only blackhole signers", accountRootFlagDisableMaster, blackholeKey, []SignerList{{SignerQuorum: 3, SignerEntries: entries[:1]}}, new(true)},
+		{"available weight below quorum", accountRootFlagDisableMaster, blackholeKey, []SignerList{unreachable}, new(true)},
+		{"available weight equals quorum", accountRootFlagDisableMaster, blackholeKey, []SignerList{reachable}, new(false)},
+		{"one list reaches quorum", accountRootFlagDisableMaster, blackholeKey, []SignerList{unreachable, reachable}, new(false)},
+		{"master key enabled", 0, blackholeKey, []SignerList{unreachable}, new(false)},
+		{"regular key available", accountRootFlagDisableMaster, regularKey, []SignerList{unreachable}, new(false)},
+		{"regular key absent", accountRootFlagDisableMaster, "", []SignerList{unreachable}, new(false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := AccountData{Flags: 0x00100000, RegularKey: "rrrrrrrrrrrrrrrrrrrrBZbvji", SignerLists: tc.signers}
+			data := AccountData{Flags: tc.flags, RegularKey: tc.regularKey, SignerLists: tc.signers}
 			encoded, err := json.Marshal(data)
 			if err != nil {
 				t.Fatal(err)
@@ -105,9 +123,11 @@ func TestAccountSettingsBlackholed(t *testing.T) {
 			if err := json.Unmarshal(encoded, &roundTrip); err != nil {
 				t.Fatal(err)
 			}
-			settings := roundTrip.GetSettings(AccountSettingsOptions{})
-			if !reflect.DeepEqual(settings.Blackholed, tc.want) {
-				t.Errorf("unexpected blackholed setting with %s after round trip", tc.name)
+			for _, network := range []NetworkID{NetworkXRPL, NetworkXahau} {
+				settings := roundTrip.GetSettings(AccountSettingsOptions{Network: network})
+				if !reflect.DeepEqual(settings.Blackholed, tc.want) {
+					t.Errorf("unexpected blackholed setting for network %d after round trip", network)
+				}
 			}
 		})
 	}

@@ -16,3 +16,8 @@ var BlackholeAccounts = []string{
 func isBlackholeAddress(account string) bool {
 	return slices.Contains(BlackholeAccounts, account)
 }
+
+func isBlackholed(data *AccountData) bool {
+	return data.SignerLists != nil && HasFlag(data.Flags, accountRootFlagDisableMaster) &&
+		isBlackholeAddress(data.RegularKey) && !slices.ContainsFunc(data.SignerLists, SignerList.canReachQuorum)
+}
