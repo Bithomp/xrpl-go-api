@@ -114,6 +114,15 @@ func main() {
 }
 ```
 
+## Address codec
+
+The deprecated `address_codec` package remains available throughout v0.x and will be removed in v1.0.0.
+To migrate, change the import to `github.com/Bithomp/xrpl-go-api/codec/addresscodec` and replace `address_codec.` with `addresscodec.`. Function signatures are unchanged.
+
+If you use `ACCOUNT_ID`, `ACCOUNT_PUBLIC_KEY`, or `NODE_PUBLIC`, switch to `AccountAddressPrefix`, `AccountPublicKeyPrefix`, or `NodePublicKeyPrefix`, respectively. The new package uses fixed X-address prefixes.
+
+For raw 20-byte account IDs, import `github.com/Bithomp/xrpl-go-api/codec/xaddress`. Use `xaddress.Encode(accountID, tag, test)` to build an X-address. `xaddress.Decode(address)` returns the account ID, optional tag, test network flag, and error. A nil tag means no tag was supplied. A pointer to zero represents tag zero.
+
 Convert classic address to X-address
 
 ```Go
@@ -121,12 +130,12 @@ package main
 
 import (
   "fmt"
-  "github.com/Bithomp/xrpl-go-api/address_codec"
+  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 )
 
 func main() {
   // Convert classic address to X-address
-  xAddress := address_codec.ClassicAddressToXAddress("rsuUjfWxrACCAwGQDsNeZUhpzXf1n1NK5Z", nil, false)
+  xAddress := addresscodec.ClassicAddressToXAddress("rsuUjfWxrACCAwGQDsNeZUhpzXf1n1NK5Z", nil, false)
   fmt.Println("xAddress: ", xAddress) // X7czuu79XJ4GHhN5bsHDNyNjCrDFgjXw9rE9ELS86d47DXo
 }
 ```
@@ -138,12 +147,15 @@ package main
 
 import (
   "fmt"
-  "github.com/Bithomp/xrpl-go-api/address_codec"
+  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 )
 
 func main() {
   // Convert node public to classic address
-  rAddress := address_codec.NodePublicToClassicAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE")
+  rAddress, err := addresscodec.NodePublicToClassicAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE")
+  if err != nil {
+    panic(err)
+  }
   fmt.Println("rAddress: ", rAddress) // rHiJahydBswnAUMZk5yhTjTvcjBE1fXAGh
 }
 ```
@@ -155,12 +167,12 @@ package main
 
 import (
   "fmt"
-  "github.com/Bithomp/xrpl-go-api/address_codec"
+  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 )
 
 func main() {
   // Convert node public to X-address
-  xAddress := address_codec.NodePublicToXAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE", nil, false)
+  xAddress := addresscodec.NodePublicToXAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE", nil, false)
   fmt.Println("xAddress: ", xAddress) // XVQT4qc3xZCA2agKHNTvqRNMKknq8BDqhRnEX6o9mV1GPC5
 }
 ```

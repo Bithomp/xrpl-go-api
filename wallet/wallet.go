@@ -1,7 +1,7 @@
 package wallet
 
 import (
-	"github.com/Bithomp/xrpl-go-api/address_codec"
+	"github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 	"github.com/Bithomp/xrpl-go-api/crypto"
 )
 
@@ -12,8 +12,8 @@ func Generate(algorithm string) (string, string, error) {
 	}
 
 	// generate account id
-	accountId := crypto.Sha256RipeMD160(publicKey)
-	rAddress := address_codec.EncodeAccountID(accountId)
+	accountID := crypto.Sha256RipeMD160(publicKey)
+	rAddress := addresscodec.EncodeAccountID(accountID)
 
 	return seed, rAddress, nil
 }

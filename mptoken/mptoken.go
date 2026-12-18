@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/Bithomp/xrpl-go-api/address_codec"
+	"github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 )
 
 var (
@@ -19,7 +19,7 @@ func BuildMPTokenIssuanceID(sequence uint32, issuer string) (string, error) {
 	seqHex := fmt.Sprintf("%08X", sequence)
 
 	// Decode issuer address to account ID (20 bytes)
-	accountID, err := address_codec.DecodeAccountID(issuer)
+	accountID, err := addresscodec.DecodeAccountID(issuer)
 	if err != nil {
 		return "", err
 	}
@@ -48,7 +48,7 @@ func ParseMPTokenIssuanceID(mptIssuanceID string) (sequence uint32, issuer strin
 	if err != nil {
 		return 0, "", err
 	}
-	issuer = address_codec.EncodeAccountID(accountBytes)
+	issuer = addresscodec.EncodeAccountID(accountBytes)
 
 	return sequence, issuer, nil
 }
