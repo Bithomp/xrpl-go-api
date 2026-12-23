@@ -1,180 +1,379 @@
-# @Bithomp/xrpl-go-api A Bithomp Go library for XRPL
+# xrpl-go-api
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/Bithomp/xrpl-go-api)](https://goreportcard.com/report/github.com/Bithomp/xrpl-go-api) [![GoDoc](https://pkg.go.dev/badge/github.com/Bithomp/xrpl-go-api?status.svg)](https://pkg.go.dev/github.com/Bithomp/xrpl-go-api)
+[![Go Report Card](https://goreportcard.com/badge/github.com/Bithomp/xrpl-go-api)](https://goreportcard.com/report/github.com/Bithomp/xrpl-go-api) [![Go Reference](https://pkg.go.dev/badge/github.com/Bithomp/xrpl-go-api.svg)](https://pkg.go.dev/github.com/Bithomp/xrpl-go-api)
 
-## WebSocket client
+Bithomp's Go library for the XRP Ledger (XRPL) and Xahau. Query accounts, watch ledger events over WebSocket, generate wallets, and convert addresses.
 
-Create a client with endpoints for one ledger network. Each client owns one connection per endpoint. Use a separate client for Xahau, for example with the endpoint `wss://xahau.network`.
+[Quick start](#quick-start) · [Accounts](#accounts) · [WebSocket client](#websocket-client) · [Wallets](#wallets) · [Address codec](#address-codec) · [MPToken IDs](#parse-an-mptoken-issuance-id) · [Monitors](#monitors) · [Tests](#tests)
 
-```go
-import "github.com/Bithomp/xrpl-go-api/network"
+## Quick start
 
-client, err := network.NewClient([]network.Endpoint{
-    {URL: "wss://s1.ripple.com"},
-    {URL: "wss://s2.ripple.com"},
-}, network.ClientOptions{})
-if err != nil {
-    return err
-}
-defer client.Disconnect()
-
-if err := client.Connect(ctx); err != nil {
-    return err
-}
-info, err := client.GetAccountInfo(ctx, "rG1QQv2nh2gr7RCZ1P8YYcBUKCCN633jCn")
-if err != nil {
-    return err
-}
-fmt.Println(info.AccountData.Balance) // Balance in drops.
-```
-
-`client.GetAccountInfoData` returns the account object as `*models.AccountData`. Both client methods default to the validated ledger and accept an optional `methods.AccountInfoOptions`, including a ledger index or hash and a signer-list flag. For direct connection requests, build a `methods.BaseRequest` from `methods.AccountInfoRequest` with its `BaseRequest()` method.
-
-`client.IsActivated(ctx, account)` checks the validated ledger using `GetAccountInfo`. It returns `true, nil` for an existing account, `false, nil` for `actNotFound`, and `false, err` for any other failure.
-
-Use `data.GetSettings(models.AccountSettingsOptions{})` to decode XRPL Mainnet account settings. Set `Network` to `models.NetworkXahauMainnet`, `models.NetworkXahauTestnet`, or `models.NetworkXahauJSHooks` for the corresponding Xahau network. Settings include every flag for the selected network, including disabled flags. Request `SignerLists: true` when you need the `blackholed` setting, which depends on the server returning signer-list data.
-
-`blackholed` is true when the master key is disabled, the regular key is a known blackhole address, and every signer list falls below its quorum after excluding known blackhole signers. An explicitly empty signer-list array also satisfies the signer-list condition.
-
-With `SignerLists: true`, `data.SignerLists` contains typed `models.SignerList` entries. Use `models.ParseSignerListFlags(list.Flags)` to decode `OneOwnerCount`.
-
-Use `models.LedgerIndexNumber(12345)` for a ledger sequence, or choose `models.LedgerValidated`, `models.LedgerClosed`, or `models.LedgerCurrent` for a string selector.
-
-Set `methods.BaseRequest.APIVersion` to select a version for a single request. By default, requests use the connection's configured API version, which defaults to 1.
-
-`client.GetServerInfo(ctx)` sends a fresh `server_info` request and returns a `*methods.ServerInfo` with typed ledger, load, and server-state fields. `Raw` preserves the original info object. Pass `methods.ServerInfoOptions` to select an endpoint by URL, type tags, or an explicit connection. Use `methods.ServerInfoResponse` to decode a full response envelope.
-
-`connection.Types()` returns the endpoint's configured and detected tags as a slice. A server that reports `clio_version` gains the `clio` tag, which can be used in type filters such as `clio` or `!clio`.
-
-Set `Endpoint.NetworkID` to `new(models.NetworkXRPLMainnet)` to check the network ID when the server reports one. Use the same type in `ConnectionFilter.NetworkID` to select a connection by network.
-
-Use `client.FindConnection(network.ConnectionFilter{})` to get a connected endpoint, then call `connection.Subscribe(ctx, network.SubscriptionFilter{Streams: []string{network.StreamLedger}})`. Read notifications from `subscription.Events()` and compare `event.Type` with constants such as `network.EventLedgerClosed`. Call `subscription.Unsubscribe(ctx)` when finished. Each caller has its own buffer. New events are dropped when that buffer fills. The connection keeps the ledger stream active and restores shared subscriptions after reconnecting.
-
-### Logging
-
-Pass a Go `*slog.Logger` in `network.ConnectionOptions.Logger` for optional logging. Each connection adds a `url` attribute containing the endpoint scheme and host. Configure the handler with `slog.LevelDebug` for request timing and subscription event metadata, including `tx_hash` on transaction events. Use `slog.LevelInfo` for connection events. Reconnects, throttling, and subscription buffer overflows are logged at `slog.LevelWarn`. Each overflow warning includes the event type and `dropped_subscribers`, the number of subscribers that missed that event. Subscription logs may be dropped when the log buffer fills.
-
-```go
-logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-options := network.ClientOptions{
-    ConnectionOptions: network.ConnectionOptions{Logger: logger},
-}
-```
-
-## Mainnet monitor
-
-Run `go run ./internal/mainnet-monitor` from the project root with `config/test.json` in place. The monitor prints the account's XRP balance at startup and fetches it again after each tenth-ledger report. The average interval uses ledger timestamps and indexes since the first observed close. Press Ctrl+C to stop.
-
-Run `go run ./internal/mainnet-performance-monitor` to check ten mainnet accounts in parallel. It prints the batch duration and each address with its XRP balance at startup and every minute. Press Ctrl+C to stop.
-
-Run `go run ./internal/mainnet-subscriptions` to start five local subscribers per available mainnet connection. Each report includes the connection number, endpoint origin, subscriber ID, ledger index, and server-reported close time. The final field shows the interval between local event arrivals for that subscriber, rounded to milliseconds. The first report shows `n/a` for the interval. Press Ctrl+C to stop.
-
-Run `go run ./internal/mainnet-transactions` to watch the validated transactions stream on one connected Mainnet endpoint. It prints `ledger_index` and `tx_hash` for each received transaction. Press Ctrl+C to stop.
-
-The mainnet examples read `log.level` from `config/test.json`. Set it to `debug`, `info`, or `warn`. The default is `warn`. JSON logs go to stderr and reports go to stdout.
-
-# Tests
-
-```Shell
-go test -v ./...
-```
-
-The live XRP Ledger Testnet and Xahau Mainnet smoke tests use the project root's git-ignored `config/test.json`. They run when the file is present and skip when it is absent. You can use the test config from your local TypeScript checkout.
+Use **Go 1.26 or later**. In a new directory, run the following commands to try the examples from the `main` branch. Skip `go mod init` if you already have a Go module.
 
 ```sh
-go test -run '^TestLiveLedgers$' -v ./network
+go mod init example.com/balance
+go get github.com/Bithomp/xrpl-go-api/network@main github.com/Bithomp/xrpl-go-api/wallet@main
 ```
 
-# clean package
+Save this program as `main.go` and run `go run .`. It connects to XRPL Mainnet and prints the account's balance in drops from the latest validated ledger.
 
-```Shell
-go clean -i ./...
-
-# To import all the necessary modules
-go mod tidy
-
-# To update the modules
-go get -u ./...
-```
-
-Generate address and seed
-
-```Go
+```go
 package main
 
 import (
-  "fmt"
-  "github.com/Bithomp/xrpl-go-api/crypto"
-  "github.com/Bithomp/xrpl-go-api/wallet"
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/Bithomp/xrpl-go-api/network"
+)
+
+const account = "rNxp4h8apvRis6mJf9Sh8C6iRxfrDWN7AV"
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	endpoints := []network.Endpoint{
+		{URL: "wss://s1.ripple.com"},
+		{URL: "wss://s2.ripple.com"},
+	}
+	client, err := network.NewClient(endpoints, network.ClientOptions{})
+	if err != nil {
+		return err
+	}
+	defer client.Disconnect()
+
+	if err := client.Connect(ctx); err != nil {
+		return err
+	}
+
+	// Read the balance.
+	info, err := client.GetAccountInfo(ctx, account)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Ledger %d: %s drops\n", info.LedgerIndex, info.AccountData.Balance)
+	return nil
+}
+```
+
+Reuse one client per network. Each endpoint gets its own connection. `Connect` succeeds if at least one endpoint connects. The client retries failed connections until you call `Disconnect`.
+
+For **Xahau Mainnet**, use `wss://xahau.network` and an account on that network, such as `rwietsevLFg8XSmG3bEZzFein1g8RBqWDZ`.
+
+## Accounts
+
+To try either example, replace the balance lookup in `run` and keep the final `return nil`.
+
+### Check whether an account exists
+
+```go
+active, err := client.IsActivated(ctx, account)
+if err != nil {
+	return err
+}
+fmt.Println("Activated:", active)
+```
+
+`IsActivated` checks the validated ledger. Only `actNotFound` returns `false` without an error. A timeout or another server error leaves the account's status unknown.
+
+### Read account settings and signer lists
+
+Use `GetAccountInfoData` when you only need the `*models.AccountData` object. Use `GetAccountInfo` when you also need the ledger index, hash, or validation status.
+
+Add `github.com/Bithomp/xrpl-go-api/methods` and `github.com/Bithomp/xrpl-go-api/models` to the imports.
+
+```go
+data, err := client.GetAccountInfoData(ctx, account, methods.AccountInfoOptions{
+	SignerLists: true,
+})
+if err != nil {
+	return err
+}
+
+settings := data.GetSettings(models.AccountSettingsOptions{
+	Network: models.NetworkXRPLMainnet,
+})
+fmt.Println("Requires destination tag:", settings.RequireDestTag)
+if settings.Blackholed != nil {
+	fmt.Println("Blackholed:", *settings.Blackholed)
+}
+
+for _, list := range data.SignerLists {
+	flags := models.ParseSignerListFlags(list.Flags)
+	fmt.Println("Quorum:", list.SignerQuorum, "OneOwnerCount:", flags.OneOwnerCount)
+}
+```
+
+`GetSettings` defaults to XRPL Mainnet. For Xahau, select `models.NetworkXahauMainnet`, `models.NetworkXahauTestnet`, or `models.NetworkXahauJSHooks`. Flags unavailable on the selected network are `nil`.
+
+`Blackholed` is `nil` if the server omits signer lists. It is true when all three conditions hold.
+
+- The master key is disabled.
+- The regular key is a known blackhole address.
+- The server returned an empty array, or no signer list can reach quorum after excluding known blackhole signers.
+
+### Choose a ledger
+
+Both account methods accept one optional `methods.AccountInfoOptions` value.
+
+| To read from | Set this option |
+| --- | --- |
+| Latest validated ledger (default) | `LedgerIndex: models.LedgerValidated` |
+| Most recently closed ledger | `LedgerIndex: models.LedgerClosed` |
+| Current open ledger | `LedgerIndex: models.LedgerCurrent` |
+| Specific ledger sequence | `LedgerIndex: models.LedgerIndexNumber(12345)` |
+| Specific ledger hash | `LedgerHash: hash` |
+
+If you supply both a hash and an index, the hash takes precedence.
+
+## WebSocket client
+
+### Watch the next ledger close
+
+Replace the balance lookup in `run` with this snippet. Keep the final `return nil` and add imports for `encoding/json` and `github.com/Bithomp/xrpl-go-api/models`.
+
+```go
+conn := client.FindConnection(network.ConnectionFilter{})
+if conn == nil {
+	return network.ErrDisconnected
+}
+
+sub, err := conn.Subscribe(ctx, network.SubscriptionFilter{
+	Streams: []string{network.StreamLedger},
+})
+if err != nil {
+	return err
+}
+defer sub.Unsubscribe(context.Background())
+
+select {
+case <-ctx.Done():
+	return ctx.Err()
+case event, ok := <-sub.Events():
+	if !ok {
+		return network.ErrDisconnected
+	}
+	var ledger models.LedgerStream
+	if err := json.Unmarshal(event.Data, &ledger); err != nil {
+		return err
+	}
+	fmt.Printf("Ledger %d closed with %d transactions\n", ledger.LedgerIndex, ledger.TxnCount)
+}
+```
+
+For multiple streams, check `event.Type` before decoding, for example against `network.EventLedgerClosed` or `network.EventTransaction`.
+
+Each subscriber has its own buffer (32 events by default). When a buffer fills, that subscriber misses new events until space frees up. The connection shares overlapping subscriptions, keeps the ledger stream active, and restores subscriptions after reconnecting.
+
+### Inspect a server
+
+This example fetches fresh server information from a non-Clio endpoint. Import `github.com/Bithomp/xrpl-go-api/methods` and use the snippet in place of the balance lookup.
+
+```go
+server, err := client.GetServerInfo(ctx, methods.ServerInfoOptions{
+	Type: "!clio",
+})
+if err != nil {
+	return err
+}
+fmt.Println("Version:", server.BuildVersion)
+fmt.Println("State:", server.ServerState)
+```
+
+- Omit the options to query any eligible endpoint. Select one by `URL`, `Type`, or an explicit `Connection`. An explicit connection takes precedence.
+- `conn.Types()` includes configured and detected tags. A server reporting `clio_version` gains the `clio` tag.
+- `server.Raw` preserves the original info object. Use `methods.ServerInfoResponse` for the full response envelope.
+- Set `Endpoint.NetworkID` to `new(models.NetworkXRPLMainnet)` to check a server's reported network ID. Set `ConnectionFilter.NetworkID` to require a known match when selecting a connection.
+
+For a direct request, build a `methods.AccountInfoRequest`, call its `BaseRequest()` method, and pass the result to `conn.Request`. Set `BaseRequest.APIVersion` to override the connection's API version (default 1) for that request.
+
+### Enable structured logging
+
+Import `log/slog` and `os`. Replace the `network.NewClient` line in the quick start with the following code.
+
+```go
+handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+	Level: slog.LevelInfo,
+})
+client, err := network.NewClient(endpoints, network.ClientOptions{
+	ConnectionOptions: network.ConnectionOptions{
+		Logger: slog.New(handler),
+	},
+})
+```
+
+| Level | Events |
+| --- | --- |
+| `slog.LevelDebug` | Request timing and subscription metadata, including `tx_hash` for transactions |
+| `slog.LevelInfo` | Connection lifecycle |
+| `slog.LevelWarn` | Reconnects, throttling, and buffer overflows |
+
+The `url` field includes the endpoint scheme and host. Overflow warnings include the event type and `dropped_subscribers` count. Subscription logs can also be dropped if the log buffer fills.
+
+## Wallets
+
+The wallet and address examples run offline. Replace `main.go` in the quick start with one complete example at a time and run `go run .`.
+
+`wallet.Generate` returns a seed, a classic address, and an error. This example discards the seed and prints only the address. **Do not fund this address.** You need the seed to use the wallet later.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/Bithomp/xrpl-go-api/crypto"
+	"github.com/Bithomp/xrpl-go-api/wallet"
 )
 
 func main() {
-  // Generate an address and seed
-  seed, address, _ := wallet.Generate(crypto.ALGORITHM_ED25519)
-  fmt.Println("Address: ", address)
-  fmt.Println("Seed: ", seed)
+	_, address, err := wallet.Generate(crypto.ALGORITHM_ED25519)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(address)
 }
 ```
 
 ## Address codec
 
-The deprecated `address_codec` package remains available throughout v0.x and will be removed in v1.0.0.
-To migrate, change the import to `github.com/Bithomp/xrpl-go-api/codec/addresscodec` and replace `address_codec.` with `addresscodec.`. Function signatures are unchanged.
+### Convert a classic address to an X-address
 
-If you use `ACCOUNT_ID`, `ACCOUNT_PUBLIC_KEY`, or `NODE_PUBLIC`, switch to `AccountAddressPrefix`, `AccountPublicKeyPrefix`, or `NodePublicKeyPrefix`, respectively. The new package uses fixed X-address prefixes.
+The second argument is an optional destination tag. Use `nil` to omit it or `new(uint32(0))` for tag zero. The last argument selects Mainnet (`false`) or a test network (`true`).
 
-For raw 20-byte account IDs, import `github.com/Bithomp/xrpl-go-api/codec/xaddress`. Use `xaddress.Encode(accountID, tag, test)` to build an X-address. `xaddress.Decode(address)` returns the account ID, optional tag, test network flag, and error. A nil tag means no tag was supplied. A pointer to zero represents tag zero.
-
-Convert classic address to X-address
-
-```Go
+```go
 package main
 
 import (
-  "fmt"
-  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
+	"fmt"
+	"log"
+
+	"github.com/Bithomp/xrpl-go-api/codec/addresscodec"
 )
 
 func main() {
-  // Convert classic address to X-address
-  xAddress := addresscodec.ClassicAddressToXAddress("rsuUjfWxrACCAwGQDsNeZUhpzXf1n1NK5Z", nil, false)
-  fmt.Println("xAddress: ", xAddress) // X7czuu79XJ4GHhN5bsHDNyNjCrDFgjXw9rE9ELS86d47DXo
+	const classic = "rsuUjfWxrACCAwGQDsNeZUhpzXf1n1NK5Z"
+	address := addresscodec.ClassicAddressToXAddress(classic, nil, false)
+	if address == "" {
+		log.Fatal("invalid classic address")
+	}
+	fmt.Println(address)
+	// X7czuu79XJ4GHhN5bsHDNyNjCrDFgjXw9rE9ELS86d47DXo
 }
 ```
 
-Convert node public to classic address
+### Convert a node public key to both address formats
 
-```Go
+Replace the body of `main` in the previous example.
+
+```go
+const key = "nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE"
+
+classic, err := addresscodec.NodePublicToClassicAddress(key)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(classic) // rHiJahydBswnAUMZk5yhTjTvcjBE1fXAGh
+
+address := addresscodec.NodePublicToXAddress(key, nil, false)
+fmt.Println(address) // XVQT4qc3xZCA2agKHNTvqRNMKknq8BDqhRnEX6o9mV1GPC5
+```
+
+For raw 20-byte account IDs, import `github.com/Bithomp/xrpl-go-api/codec/xaddress`. Use `xaddress.Encode(accountID, tag, test)` to build an X-address. `xaddress.Decode(address)` returns the account ID, optional tag, test network flag, and error.
+
+### Migrate from `address_codec`
+
+The deprecated package remains available throughout v0.x and is scheduled for removal in v1.0.0. Import `github.com/Bithomp/xrpl-go-api/codec/addresscodec` and replace `address_codec.` with `addresscodec.`. Function signatures are unchanged. X-address prefixes are fixed.
+
+| Old name | New name |
+| --- | --- |
+| `ACCOUNT_ID` | `AccountAddressPrefix` |
+| `ACCOUNT_PUBLIC_KEY` | `AccountPublicKeyPrefix` |
+| `NODE_PUBLIC` | `NodePublicKeyPrefix` |
+
+## Parse an MPToken issuance ID
+
+`mptoken.ParseMPTokenIssuanceID` decodes a 48-character hexadecimal issuance ID into the sequence number and the issuer's classic address. It runs offline.
+
+```go
 package main
 
 import (
-  "fmt"
-  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
+	"fmt"
+	"log"
+
+	"github.com/Bithomp/xrpl-go-api/mptoken"
 )
 
 func main() {
-  // Convert node public to classic address
-  rAddress, err := addresscodec.NodePublicToClassicAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE")
-  if err != nil {
-    panic(err)
-  }
-  fmt.Println("rAddress: ", rAddress) // rHiJahydBswnAUMZk5yhTjTvcjBE1fXAGh
+	const id = "006419063CEBEB49FC20032206CE0F203138BFC59F1AC578"
+
+	sequence, issuer, err := mptoken.ParseMPTokenIssuanceID(id)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Sequence:", sequence)
+	fmt.Println("Issuer:", issuer)
 }
 ```
 
-Convert node public to X-address
+Expected output
 
-```Go
-package main
+```text
+Sequence: 6560006
+Issuer: raZ3wTTKiMHn3BiStvz4ET9rbCHfU1DMak
+```
 
-import (
-  "fmt"
-  "github.com/Bithomp/xrpl-go-api/codec/addresscodec"
-)
+## Monitors
 
-func main() {
-  // Convert node public to X-address
-  xAddress := addresscodec.NodePublicToXAddress("nHBtDzdRDykxiuv7uSMPTcGexNm879RUUz5GW4h1qgjbtyvWZ1LE", nil, false)
-  fmt.Println("xAddress: ", xAddress) // XVQT4qc3xZCA2agKHNTvqRNMKknq8BDqhRnEX6o9mV1GPC5
+Run these programs from a clone of this repository. They read the git-ignored `config/test.json`. You can reuse the TypeScript project's test configuration or start with these [public XRPL endpoints](https://xrpl.org/docs/tutorials/public-servers) and Xahau Mainnet.
+
+```json
+{
+  "xrpl": {
+    "connections": {
+      "mainnet": [{"url": "wss://s1.ripple.com"}],
+      "testnet": [{"url": "wss://s.altnet.rippletest.net:51233"}],
+      "xahau": [{"url": "wss://xahau.network"}]
+    }
+  },
+  "log": {"level": "warn"}
 }
+```
+
+| Run from the repository root | Output |
+| --- | --- |
+| `go run ./internal/mainnet-monitor` | XRP balance at startup and every 10 ledger closes, plus the average close interval |
+| `go run ./internal/mainnet-balances` | Ten accounts queried in parallel at startup and every 30 seconds, with batch duration |
+| `go run ./internal/mainnet-subscriptions` | Ledger closes for two subscribers per XRPL Mainnet connection |
+| `go run ./internal/xahau-subscriptions` | Ledger closes for two subscribers per Xahau connection |
+| `go run ./internal/mainnet-transactions` | Ledger index and transaction hash for each validated transaction received |
+
+The subscription monitors report the interval between local event arrivals for each subscriber. The first interval is `n/a`. The mainnet monitor calculates the average close interval from ledger timestamps and indexes since the first observed close.
+
+Press **Ctrl+C** to stop. Reports go to stdout and JSON logs go to stderr. Set `log.level` to `debug`, `info`, or `warn` (default).
+
+## Tests
+
+Run the local tests from the repository root without contacting live ledgers.
+
+```sh
+go test -skip '^TestLiveLedgers$' ./...
+go test -race -skip '^TestLiveLedgers$' ./...
+```
+
+With [`config/test.json`](#monitors) present, `go test ./...` also runs the XRPL Testnet and Xahau Mainnet smoke tests. Without the file, those tests skip. To run only the live checks, use the following command.
+
+```sh
+go test -count=1 -run '^TestLiveLedgers$' -v ./network
 ```
