@@ -1,25 +1,42 @@
-# Project guidance
+# xrpl-go-api
 
-This is the Go counterpart to Bithomp/xrpl-api, the original TypeScript package. The Go implementation is incomplete. Its goal is full feature parity, including transaction signing and submission. Use the TypeScript implementation and tests as the reference for behavior and expose equivalent functionality through idiomatic Go APIs. [TypeScript repository](https://github.com/Bithomp/xrpl-api)
+This Go library aims for feature parity with [Bithomp/xrpl-api](https://github.com/Bithomp/xrpl-api), including local signing and submission. For each port, compare the TypeScript implementation and tests. Expose idiomatic Go APIs, cover defaults and edge cases in Go tests and document intentional differences.
 
-Support both XRP Ledger (XRPL, XRP) and Xahau (XAH). Check protocol assumptions and serialization definitions on both networks when porting a feature. Keep ledger operations available through the client, as in `client.GetAccountInfo`, and keep each client's endpoints and state isolated.
+## Where changes belong
 
-Keep ledger entities, value formats, and conversions in `models`. Keep network commands, request and response types, request options, and command interfaces in `methods`. Use model types inside method requests and results where they describe ledger data.
+- `models` owns ledger entities, flags, value formats and conversions. Preserve exact amounts and meaningful distinctions between absent, zero and empty values, such as a missing signer list versus an empty one.
+- `methods` owns command requests, options, response envelopes, results and the `Requester` interface. Reuse model types for ledger data. Keep transport dependencies in `network`.
+- Expose ledger operations on `network.Client` with `context.Context` first. Follow `methods/account_info.go` and `network/commands.go` for request preparation, endpoint overrides and response normalization. Preserve typed errors so callers can inspect them with `errors.Is` or `errors.AsType`.
+- Use `codec/addresscodec` and `codec/xaddress` for new address work. Keep the deprecated `address_codec` API compatible throughout v0.x.
+- Check protocol changes against both XRP Ledger (XRP) and Xahau (XAH). Compare `config/xrpl_definitions.json` and `config/xahau_definitions.json` for serialization changes. Test network-specific behavior explicitly.
 
-## Backend throughput and reliability
+## WebSocket reliability
 
-- Design for sustained high request volume from concurrent backend callers. Keep queues, in-flight requests, and subscription buffers bounded. Measure throughput and latency on transport changes that affect the request path.
-- Correlate replies using unique request IDs per connection. Honor caller cancellation and request deadlines. Clean up pending requests on completion, timeout, or disconnect, and ignore late or duplicate replies.
-- Handle server throttling and overload with per-endpoint rate limits and backoff. Restore active subscriptions after reconnecting. Retry read requests only within the caller's deadline.
-- Support overlapping subscriptions from multiple callers. Share the server subscription for a stream or account until its last local subscriber leaves. Keep `ledgerClosed` active for every connection. Deliver events through buffered channels with nonblocking sends so a slow consumer cannot stall request replies or other subscribers. Document what happens when buffers fill.
+- Isolate each client's endpoints and state. Keep failover on the intended network and respect explicit endpoint selection. Apply rate limits and overload backoff per endpoint.
+- Honor caller cancellation and deadlines during queueing, rate limiting, I/O and retries. Use `requestRead` only for read-only commands. Limit read retries to transient failures within the original deadline.
+- Keep one reader and serialize writes per socket. Bound queues and in-flight requests. Use unique request IDs per connection. Remove pending entries on completion, cancellation, timeout or disconnect. Ignore late and duplicate replies.
+- Share each stream or account subscription until its last local subscriber leaves. Keep the ledger stream active for `ledgerClosed` on every connection and restore subscriptions after reconnecting.
+- Give each subscriber a bounded channel. Send without blocking and drop new events only for subscribers whose buffers are full. Document this behavior. Keep slow subscribers and logging from delaying replies.
+- For request path changes, measure throughput and latency before and after under the same concurrent load. Report the workload and results.
 
-## Transaction signing and submission
+## Signing and submission
 
-- Sign locally using the ledger's serialization rules and established cryptographic implementations. Keep seeds and private keys out of network requests, logs, and committed fixtures. Use TLS with certificate verification for production endpoints.
-- Check the transaction's network and signing inputs before signing. Submit the signed transaction to the intended network and report submission acknowledgement and validated outcome separately.
-- Treat a timeout or missing submission response as an unknown outcome. Look up the signed transaction's hash on the same network before deciding whether to retry. Keep automatic retry behavior safe against duplicate effects.
+- Check network and signing inputs before signing locally. Use the network's serialization rules and established cryptographic libraries. Keep seeds and private keys out of requests, logs and committed fixtures. Use certificate-verified TLS in production.
+- Submit only to the intended network. Report acknowledgement and validated outcome separately. A missing reply or timeout leaves the outcome unknown. Look up the signed transaction hash on that network before retrying. A single missing lookup cannot establish failure. Never automatically sign a replacement while the original outcome is unknown.
+- Use signing and serialization fixtures for both ledgers. Restrict live submission tests to test networks.
 
 ## Verification
 
-- Use local WebSocket fixtures to cover concurrent requests, missed or late replies, throttling, reconnects, and overlapping subscriptions. Run `go test -race ./...` for transport and concurrency changes.
-- Use signing and serialization fixtures for both ledgers when adding transaction support. Live smoke tests use the git-ignored `config/test.json` in the project root. Use test networks for tests that submit transactions.
+Use the Go version in `go.mod` as the minimum. Format changed Go files with `gofmt`. Run focused tests first, then run these checks from the repository root for Go changes.
+
+```sh
+go vet ./...
+go test -skip '^TestLiveLedgers$' ./...
+# Also run for transport or concurrency changes
+go test -race -skip '^TestLiveLedgers$' ./...
+```
+
+- Use `internal/testledger` for local WebSocket tests. Cover relevant failures including concurrent replies, cancellation, missing or late replies, throttling, reconnects and overlapping subscriptions.
+- Unfiltered `go test ./...` and `go test -race ./...` include live smoke tests when the git-ignored `config/test.json` exists. To run just those tests, use `go test -count=1 -run '^TestLiveLedgers$' -v ./network`. Keep local configuration private.
+- `make test` and `make race` format the whole module first. `make lint` also applies fixes. Prefer direct Go commands when unrelated edits are present.
+- Update Go documentation and README examples for public API changes. Review the diff, run `git diff --check` and report any failed or skipped checks.
