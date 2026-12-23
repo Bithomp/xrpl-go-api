@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Bithomp/xrpl-go-api/methods"
 	"github.com/Bithomp/xrpl-go-api/models"
@@ -50,6 +51,19 @@ func (c *Client) GetAccountInfoData(ctx context.Context, account string, options
 		return nil, err
 	}
 	return info.AccountData, nil
+}
+
+// IsActivated reports whether the account exists on the validated ledger.
+// Only an actNotFound response returns false without an error.
+func (c *Client) IsActivated(ctx context.Context, account string) (bool, error) {
+	_, err := c.GetAccountInfo(ctx, account)
+	if err == nil {
+		return true, nil
+	}
+	if responseErr, ok := errors.AsType[*ResponseError](err); ok && responseErr.Response.Error == "actNotFound" {
+		return false, nil
+	}
+	return false, err
 }
 
 // GetServerInfo sends a server_info request to a connected endpoint.

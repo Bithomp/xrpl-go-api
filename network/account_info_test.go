@@ -186,6 +186,57 @@ func TestGetAccountInfo(t *testing.T) {
 	}
 }
 
+func TestIsActivated(t *testing.T) {
+	for name, id := range map[string]models.NetworkID{"XRPL": models.NetworkXRPL, "Xahau": models.NetworkXahau} {
+		t.Run(name, func(t *testing.T) {
+			fixture := testledger.New(t, id, func(request testledger.Request, conn *websocket.Conn) bool {
+				if request.Command != "account_info" {
+					return false
+				}
+				switch request.Account {
+				case "ractive":
+					testledger.Reply(t, conn, request, map[string]any{"account_data": map[string]any{"Account": request.Account}})
+				case "rmissing", "rmalformed":
+					errorName := "actNotFound"
+					if request.Account == "rmalformed" {
+						errorName = "actMalformed"
+					}
+					testledger.WriteJSON(t, conn, map[string]any{
+						"id": request.ID, "type": "response", "status": "error", "error": errorName,
+					})
+				default:
+					testledger.Reply(t, conn, request, map[string]any{})
+				}
+				return true
+			})
+			client, err := network.NewClient([]network.Endpoint{{URL: fixture.URL}}, network.ClientOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.Disconnect)
+			ctx := testledger.Context(t)
+			if err := client.Connect(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if active, err := client.IsActivated(ctx, "ractive"); !active || err != nil {
+				t.Fatalf("active account: got (%t, %v), want (true, nil)", active, err)
+			}
+			if active, err := client.IsActivated(ctx, "rmissing"); active || err != nil {
+				t.Fatalf("missing account: got (%t, %v), want (false, nil)", active, err)
+			}
+			active, err := client.IsActivated(ctx, "rmalformed")
+			var responseErr *network.ResponseError
+			if active || !errors.As(err, &responseErr) || responseErr.Response.Error != "actMalformed" {
+				t.Fatalf("malformed account: got (%t, %v), want (false, actMalformed)", active, err)
+			}
+			if active, err := client.IsActivated(ctx, "rnoData"); active || !errors.Is(err, methods.ErrMissingAccountData) {
+				t.Fatalf("missing account data: got (%t, %v), want (false, ErrMissingAccountData)", active, err)
+			}
+		})
+	}
+}
+
 func TestGetAccountInfoBlackholed(t *testing.T) {
 	const account = "rBiGVAULtVEc2yMnop587w5pgiZ7EWAyUj"
 	const signerEntries = `[

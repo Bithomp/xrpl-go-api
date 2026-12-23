@@ -30,6 +30,8 @@ fmt.Println(info.AccountData.Balance) // Balance in drops.
 
 `client.GetAccountInfoData` returns the account object as `*models.AccountData`. Both client methods default to the validated ledger and accept an optional `methods.AccountInfoOptions`, including a ledger index or hash and a signer-list flag. For direct connection requests, build a `methods.BaseRequest` from `methods.AccountInfoRequest` with its `BaseRequest()` method.
 
+`client.IsActivated(ctx, account)` checks the validated ledger using `GetAccountInfo`. It returns `true, nil` for an existing account, `false, nil` for `actNotFound`, and `false, err` for any other failure.
+
 Use `data.GetSettings(models.AccountSettingsOptions{})` to decode XRPL Mainnet account settings. Set `Network` to `models.NetworkXahauMainnet`, `models.NetworkXahauTestnet`, or `models.NetworkXahauJSHooks` for the corresponding Xahau network. Settings include every flag for the selected network, including disabled flags. Request `SignerLists: true` when you need the `blackholed` setting, which depends on the server returning signer-list data.
 
 `blackholed` is true when the master key is disabled, the regular key is a known blackhole address, and every signer list falls below its quorum after excluding known blackhole signers. An explicitly empty signer-list array also satisfies the signer-list condition.
